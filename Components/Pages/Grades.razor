@@ -1,3 +1,290 @@
 @page "/grades"
+@inject HttpClient Http
+@inject TokenStore Session
+@inject ISnackbar Snackbar
+
 <PageTitle>Notas | AcademicManager</PageTitle>
-<EntityManager Title="Notas" Subtitle="Registra y consulta las calificaciones de los estudiantes." Resource="grades" Kind="grade" />
+
+<div class="page-header">
+    <div>
+        <MudText Typo="Typo.h4" Class="page-title" Component="h1">Notas</MudText>
+        <MudText Color="Color.Secondary">Registra y consulta las calificaciones de los estudiantes.</MudText>
+    </div>
+    @if (CanWrite)
+    {
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="OpenCreate">
+            Nueva nota
+        </MudButton>
+    }
+</div>
+
+<MudPaper Elevation="0" Class="panel">
+    <div class="panel-toolbar">
+        <MudTextField T="string" @bind-Value="_search" @bind-Value:after="OnSearchChanged"
+                      Immediate="true" DebounceInterval="350" Placeholder="Buscar por materia, estudiante o profesor..."
+                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                      Variant="Variant.Outlined" Margin="Margin.Dense" Class="search-field" />
+        <MudText Typo="Typo.caption" Color="Color.Secondary">@_totalCount registros</MudText>
+    </div>
+
+    <MudTable Items="_items" Hover="true" Elevation="0" Loading="_loading" Breakpoint="Breakpoint.Sm">
+        <HeaderContent>
+            <MudTh>Evaluación</MudTh>
+            <MudTh>Estudiante</MudTh>
+            <MudTh>Profesor</MudTh>
+            <MudTh>Nota</MudTh>
+            <MudTh Style="text-align:right">Acciones</MudTh>
+        </HeaderContent>
+        <RowTemplate Context="item">
+            <MudTd DataLabel="Evaluación"><strong>@item.Name</strong></MudTd>
+            <MudTd DataLabel="Estudiante">@item.StudentName</MudTd>
+            <MudTd DataLabel="Profesor">@item.TeacherName</MudTd>
+            <MudTd DataLabel="Nota">
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Filled"
+                         Color="@(item.Value >= 3m ? Color.Success : Color.Error)">@item.Value.ToString("0.0")</MudChip>
+            </MudTd>
+            <MudTd DataLabel="Acciones" Style="text-align:right">
+                @if (CanWrite)
+                {
+                    <MudTooltip Text="Editar">
+                        <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" OnClick="@(() => OpenEdit(item))" />
+                    </MudTooltip>
+                    <MudTooltip Text="Eliminar">
+                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" OnClick="@(() => AskDelete(item))" />
+                    </MudTooltip>
+                }
+                else
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Solo lectura</MudText>
+                }
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <div class="empty-state">
+                <MudIcon Icon="@Icons.Material.Filled.SearchOff" Size="Size.Large" />
+                <MudText Typo="Typo.subtitle1">No hay notas para mostrar</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary">Prueba con otra búsqueda o registra una nueva nota.</MudText>
+            </div>
+        </NoRecordsContent>
+    </MudTable>
+
+    <div class="panel-footer">
+        <MudText Typo="Typo.caption" Color="Color.Secondary">Página @_currentPage de @Math.Max(_totalPages, 1)</MudText>
+        <MudPagination Count="@Math.Max(_totalPages, 1)" Selected="_currentPage" SelectedChanged="GoToPage"
+                       Size="Size.Small" Color="Color.Primary" />
+    </div>
+</MudPaper>
+
+<MudDialog @bind-Visible="_dialogOpen" Options="_dialogOptions">
+    <TitleContent>
+        <MudText Typo="Typo.h6">@(_editingId.HasValue ? "Editar nota" : "Nueva nota")</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudForm @ref="_form" Class="pt-2">
+            <MudTextField T="string" @bind-Value="_model.Name" Label="Evaluación o materia" Variant="Variant.Outlined"
+                          Required="true" RequiredError="El nombre es obligatorio." Validation="_nameRule"
+                          MaxLength="120" Class="mb-3" />
+            <MudSelect T="int" @bind-Value="_model.StudentId" Label="Estudiante" Variant="Variant.Outlined"
+                       Validation="_selectionRule" Class="mb-3">
+                @foreach (var student in _students)
+                {
+                    <MudSelectItem T="int" Value="@student.Id">@student.Name</MudSelectItem>
+                }
+            </MudSelect>
+            <MudSelect T="int" @bind-Value="_model.TeacherId" Label="Profesor" Variant="Variant.Outlined"
+                       Validation="_selectionRule" Class="mb-3">
+                @foreach (var teacher in _teachers)
+                {
+                    <MudSelectItem T="int" Value="@teacher.Id">@teacher.Name</MudSelectItem>
+                }
+            </MudSelect>
+            <MudNumericField T="decimal" @bind-Value="_model.Value" Label="Nota (0.0 a 5.0)" Variant="Variant.Outlined"
+                             Min="0m" Max="5m" Step="0.1m" />
+        </MudForm>
+        @if (_formError is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_formError</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="CloseDialog">Cancelar</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Save" Disabled="_saving">
+            @(_saving ? "Guardando..." : "Guardar")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+<ConfirmDialog @bind-Visible="_confirmOpen" Title="Eliminar nota"
+               Message="@($"¿Deseas eliminar la nota '{_pendingDelete?.Name}' de {_pendingDelete?.StudentName}? Esta acción no se puede deshacer.")"
+               OnConfirm="Delete" />
+
+@code {
+    private const int PageSize = 10;
+
+    private sealed record GradeItem(int Id, string Name, int TeacherId, string TeacherName, int StudentId, string StudentName, decimal Value);
+    private sealed record Option(int Id, string Name);
+
+    private sealed class GradeModel
+    {
+        public string Name { get; set; } = "";
+        public int StudentId { get; set; }
+        public int TeacherId { get; set; }
+        public decimal Value { get; set; }
+    }
+
+    private readonly DialogOptions _dialogOptions = new() { MaxWidth = MaxWidth.Small, FullWidth = true };
+    private readonly Func<string, string?> _nameRule = value =>
+        string.IsNullOrWhiteSpace(value) || value.Trim().Length < 2 ? "El nombre debe tener al menos 2 caracteres." : null;
+    private readonly Func<int, string?> _selectionRule = value => value <= 0 ? "Selecciona una opción." : null;
+
+    private List<GradeItem> _items = [];
+    private List<Option> _students = [];
+    private List<Option> _teachers = [];
+    private GradeModel _model = new();
+    private GradeItem? _pendingDelete;
+    private MudForm _form = null!;
+    private string _search = "";
+    private string? _formError;
+    private int _currentPage = 1;
+    private int _totalCount;
+    private int _totalPages;
+    private int? _editingId;
+    private bool _loading;
+    private bool _saving;
+    private bool _dialogOpen;
+    private bool _confirmOpen;
+
+    private bool CanWrite => Session.Role is Roles.Administrator or Roles.Teacher;
+
+    protected override async Task OnInitializedAsync() => await Load();
+
+    private async Task Load()
+    {
+        _loading = true;
+        try
+        {
+            var url = $"api/grades?page={_currentPage}&pageSize={PageSize}&search={Uri.EscapeDataString(_search ?? "")}";
+            var result = await Http.GetFromJsonAsync<PagedResponse<GradeItem>>(url);
+            _items = result?.Items.ToList() ?? [];
+            _totalCount = result?.TotalCount ?? 0;
+            _totalPages = result?.TotalPages ?? 0;
+        }
+        catch (HttpRequestException)
+        {
+            Snackbar.Add("No fue posible cargar las notas.", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task LoadLookups()
+    {
+        try
+        {
+            var students = await Http.GetFromJsonAsync<PagedResponse<Option>>("api/students?page=1&pageSize=100");
+            var teachers = await Http.GetFromJsonAsync<PagedResponse<Option>>("api/teachers?page=1&pageSize=100");
+            _students = students?.Items.ToList() ?? [];
+            _teachers = teachers?.Items.ToList() ?? [];
+        }
+        catch (HttpRequestException)
+        {
+            Snackbar.Add("No fue posible cargar estudiantes y profesores.", Severity.Error);
+        }
+    }
+
+    private async Task OnSearchChanged()
+    {
+        _currentPage = 1;
+        await Load();
+    }
+
+    private async Task GoToPage(int page)
+    {
+        _currentPage = page;
+        await Load();
+    }
+
+    private async Task OpenCreate()
+    {
+        _editingId = null;
+        _model = new GradeModel();
+        _formError = null;
+        await LoadLookups();
+        _dialogOpen = true;
+    }
+
+    private async Task OpenEdit(GradeItem item)
+    {
+        _editingId = item.Id;
+        _model = new GradeModel { Name = item.Name, StudentId = item.StudentId, TeacherId = item.TeacherId, Value = item.Value };
+        _formError = null;
+        await LoadLookups();
+        _dialogOpen = true;
+    }
+
+    private void CloseDialog() => _dialogOpen = false;
+
+    private async Task Save()
+    {
+        await _form.Validate();
+        if (!_form.IsValid) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var payload = new GradeRequest(_model.Name.Trim(), _model.TeacherId, _model.StudentId, _model.Value);
+            var response = _editingId is { } id
+                ? await Http.PutAsJsonAsync($"api/grades/{id}", payload)
+                : await Http.PostAsJsonAsync("api/grades", payload);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                _formError = await ApiErrors.ReadAsync(response);
+                return;
+            }
+
+            _dialogOpen = false;
+            Snackbar.Add(_editingId.HasValue ? "Nota actualizada." : "Nota registrada.", Severity.Success);
+            await Load();
+        }
+        catch (HttpRequestException)
+        {
+            _formError = "No fue posible guardar la información.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void AskDelete(GradeItem item)
+    {
+        _pendingDelete = item;
+        _confirmOpen = true;
+    }
+
+    private async Task Delete()
+    {
+        if (_pendingDelete is null) return;
+        try
+        {
+            var response = await Http.DeleteAsync($"api/grades/{_pendingDelete.Id}");
+            if (!response.IsSuccessStatusCode)
+            {
+                Snackbar.Add(await ApiErrors.ReadAsync(response), Severity.Error);
+                return;
+            }
+
+            if (_items.Count == 1 && _currentPage > 1) _currentPage--;
+            Snackbar.Add("Nota eliminada.", Severity.Success);
+            await Load();
+        }
+        catch (HttpRequestException)
+        {
+            Snackbar.Add("No fue posible eliminar la nota.", Severity.Error);
+        }
+    }
+}

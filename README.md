@@ -1,113 +1,52 @@
 # AcademicManager
 
-Aplicación académica construida con .NET 10, ASP.NET Core Web API y Blazor Interactive Server. La persistencia utiliza SQL Server y Entity Framework Core Code First.
-
-## Arquitectura
-
-- `Controllers`: endpoints REST y códigos HTTP.
-- `Contracts`: DTO de entrada/salida y contratos de paginación.
-- `Models`: entidades del dominio.
-- `Data`: `AppDbContext`, configuración Fluent API, factory de diseño y datos iniciales.
-- `Repositories`: repositorio genérico y Unit of Work.
-- `Services`: casos de uso académicos, emisión/rotación/revocación de tokens y autorización HTTP de Blazor.
-- `Middleware`: manejo global de excepciones y correlación de solicitudes.
-- `Infrastructure`: configuración de respuestas de validación.
-- `Components`: interfaz Blazor.
-- `Migrations`: migraciones EF Core generadas localmente.
+Aplicación para gestionar estudiantes, profesores y notas. Está hecha con .NET 10, ASP.NET Core (API REST) y Blazor Server, con la interfaz en MudBlazor. La base de datos es SQL Server con Entity Framework Core.
 
 ## Requisitos
 
-- .NET SDK 10.
-- SQL Server LocalDB (incluido normalmente con Visual Studio) o una instancia de SQL Server.
-- Herramientas EF Core: `dotnet tool install --global dotnet-ef --version 10.*`.
+- .NET SDK 10
+- SQL Server LocalDB (viene con Visual Studio) o cualquier instancia de SQL Server
 
-## Configurar la conexión
-
-La cadena inicial está en `ConnectionStrings:DefaultConnection` dentro de `appsettings.json` y apunta a SQL Server LocalDB:
-
-`Server=(localdb)\\MSSQLLocalDB;Database=AcademicManagerDb;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True`
-
-Para una instancia propia, modifica la cadena o configura la variable de entorno `ConnectionStrings__DefaultConnection`. No se incluye ningún archivo de base de datos; SQL Server crea la base mediante las migraciones.
-
-Configura el secreto JWT fuera del repositorio:
-
-```bash
-dotnet user-secrets init
-dotnet user-secrets set "Jwt:Secret" "REEMPLAZAR_POR_UN_SECRETO_ALEATORIO_DE_AL_MENOS_64_CARACTERES"
-```
-
-En producción utiliza un gestor de secretos o variables de entorno, nunca un secreto versionado.
-
-## Crear la base de datos con migraciones
-
-Desde la carpeta que contiene `AcademicManager.csproj`:
-
-```bash
-dotnet restore
-dotnet ef migrations add InitialCreate
-dotnet ef database update
-dotnet run
-```
-
-La aplicación ejecuta `Database.MigrateAsync()` al iniciar y carga datos iniciales si las tablas están vacías. El primer comando genera el código de migración; el segundo crea/actualiza la base de datos.
-
-En Visual Studio también puedes usar **Tools > NuGet Package Manager > Package Manager Console**:
-
-```powershell
-Add-Migration InitialCreate
-Update-Database
-```
-
-## Autenticación inicial
-
-- Usuario: `admin@academicmanager.local`
-- Contraseña inicial: `Admin123!Change`
-
-Cambia la contraseña después del primer acceso. Los endpoints académicos requieren JWT Bearer.
-
-## Ejecutar y probar
+## Cómo ejecutarlo
 
 ```bash
 dotnet run
 ```
 
-Swagger está disponible en `/swagger` en entorno Development. Los endpoints principales son `/api/auth`, `/api/students`, `/api/teachers` y `/api/grades`.
+Al arrancar se aplican las migraciones y se cargan datos de ejemplo si las tablas están vacías. En Development ya hay un secreto JWT de prueba en `appsettings.Development.json`.
 
-## Características técnicas
+Usuario inicial: `admin@academicmanager.local` / `Admin123!Change` (configurable en la sección `Seed` de `appsettings.json`).
 
-- Repository genérico y Unit of Work.
-- Servicios de aplicación e inyección de dependencias.
-- DTO separados de las entidades persistentes.
-- EF Core Code First, SQL Server y migraciones.
-- Fluent API, llaves foráneas e índices.
-- JWT Bearer, hash de contraseñas y refresh tokens almacenados como hash.
-- Middleware global de excepciones con Problem Details.
-- Middleware de correlación mediante `X-Correlation-ID`.
-- Validación automática de DTO y respuestas de error consistentes.
-- Consultas LINQ asíncronas, `AsNoTracking`, filtros y paginación en servidor.
-- Swagger/OpenAPI y colección Postman.
+La API tiene Swagger en `/swagger` cuando corre en Development.
 
+## Configuración
 
-## Mejoras de experiencia y administración
+- **Base de datos:** `ConnectionStrings:DefaultConnection`. Para usar otra instancia sin tocar el repo:
 
-- Panel ejecutivo con indicadores calculados desde SQL Server: promedio global, tasa de aprobación (nota >= 3.0), distribución de resultados, ranking de estudiantes y últimas calificaciones.
-- Gestión de cuentas desde **Usuarios y roles** (solo administradores): creación de usuarios, asignación de roles y eliminación de cuentas.
-- Roles incluidos: `Administrator` (administración completa), `Teacher` (consulta académica y gestión de notas) y `Viewer` (solo lectura).
-- Cambio de contraseña desde **Seguridad**. Se exige una nueva contraseña de al menos 12 caracteres y se revocan los refresh tokens activos al cambiar la contraseña o modificar el rol.
-- La API aplica autorización por rol; no depende únicamente de ocultar botones en la interfaz.
+  ```bash
+  dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=.\\SQLEXPRESS;Database=AcademicManagerDb;Trusted_Connection=True;TrustServerCertificate=True"
+  ```
 
-### Base de datos para esta versión
+- **JWT:** fuera de Development hay que definir `Jwt:Secret` (mínimo 64 caracteres) con User Secrets o la variable de entorno `Jwt__Secret`.
 
-La entidad `User` ya contiene el campo `Role`, por lo que estas mejoras no requieren agregar columnas. Si es una instalación nueva, genera la migración inicial siguiendo los pasos anteriores (`dotnet ef migrations add InitialCreate` y `dotnet ef database update`). Si ya tienes una base existente, conserva tus datos y ejecuta `dotnet ef database update` después de generar/aplicar las migraciones que falten.
+## Estructura
 
-### Permisos resumidos
+| Carpeta | Contenido |
+|---|---|
+| `Controllers` | Endpoints de la API (`/api/auth`, `/api/users`, `/api/students`, `/api/teachers`, `/api/grades`) |
+| `Services` | Lógica de negocio, emisión y rotación de tokens |
+| `Repositories` | Repositorio genérico y unidad de trabajo |
+| `Data` / `Migrations` | `DbContext`, datos iniciales y migraciones |
+| `Contracts` | DTO y roles |
+| `Components` | Interfaz Blazor (páginas, layout y componentes compartidos) |
+
+## Roles
 
 | Acción | Administrator | Teacher | Viewer |
-|---|---:|---:|---:|
-| Consultar estudiantes, profesores y notas | Sí | Sí | Sí |
-| Crear/editar/eliminar estudiantes y profesores | Sí | No | No |
-| Crear/editar/eliminar notas | Sí | Sí | No |
-| Gestionar usuarios y roles | Sí | No | No |
-| Cambiar su propia contraseña | Sí | Sí | Sí |
+|---|:-:|:-:|:-:|
+| Consultar estudiantes, profesores y notas | ✔ | ✔ | ✔ |
+| Crear, editar y eliminar estudiantes y profesores | ✔ | | |
+| Crear, editar y eliminar notas | ✔ | ✔ | |
+| Gestionar usuarios y roles | ✔ | | |
 
-El usuario inicial sigue siendo `admin@academicmanager.local` con contraseña temporal `Admin123!Change`; cámbiala al primer ingreso.
+Los permisos se validan en la API, no solo en la interfaz.

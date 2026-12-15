@@ -1,56 +1,39 @@
 using AcademicManager.Contracts;
-using AcademicManager.Models;
-using AcademicManager.Repositories;
 using AcademicManager.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace AcademicManager.Controllers;
 
-[ApiController, Authorize, Route("api/students")]
-public sealed class StudentsController(IUnitOfWork unitOfWork, IAcademicService academic) : ControllerBase
+[Authorize, Route("api/students")]
+public sealed class StudentsController(IAcademicService academic) : ApiControllerBase
 {
     [HttpGet]
-    public Task<PagedResponse<StudentResponse>> Get([FromQuery] int page = 1, [FromQuery] int pageSize = 10, [FromQuery] string? search = null) => academic.GetStudentsAsync(Math.Max(1, page), Math.Clamp(pageSize, 1, 100), search);
+    public Task<PagedResponse<StudentResponse>> Get([FromQuery] PageQuery query, CancellationToken ct)
+        => academic.GetStudentsAsync(query, ct);
 
     [HttpGet("{id:int}")]
-    public async Task<ActionResult<StudentResponse>> GetById(int id, CancellationToken cancellationToken)
+    public async Task<ActionResult<StudentResponse>> GetById(int id, CancellationToken ct)
     {
-        var student = await unitOfWork.Students.Query().Where(x => x.Id == id).Select(x => new StudentResponse(x.Id, x.Name)).SingleOrDefaultAsync(cancellationToken);
+        var student = await academic.GetStudentAsync(id, ct);
         return student is null ? NotFound() : Ok(student);
     }
 
-    [Authorize(Roles = "Administrator")]
+    [Authorize(Roles = Roles.Administrator)]
     [HttpPost]
-    public async Task<ActionResult<StudentResponse>> Create(StudentRequest request, CancellationToken cancellationToken)
+    public async Task<ActionResult<StudentResponse>> Create(StudentRequest request, CancellationToken ct)
     {
-        var student = new Student { Name = request.Name.Trim() };
-        await unitOfWork.Students.AddAsync(student, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return CreatedAtAction(nameof(GetById), new { id = student.Id }, new StudentResponse(student.Id, student.Name));
+        var student = await academic.CreateStudentAsync(request, ct);
+        return CreatedAtAction(nameof(GetById), new { id = student.Id }, student);
     }
 
-    [Authorize(Roles = "Administrator")]
+    [Authorize(Roles = Roles.Administrator)]
     [HttpPut("{id:int}")]
-    public async Task<IActionResult> Update(int id, StudentRequest request, CancellationToken cancellationToken)
-    {
-        var student = await unitOfWork.Students.GetByIdAsync(cancellationToken, id);
-        if (student is null) return NotFound();
-        student.Name = request.Name.Trim();
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return NoContent();
-    }
+    public async Task<IActionResult> Update(int id, StudentRequest request, CancellationToken ct)
+        => ToResult(await academic.UpdateStudentAsync(id, request, ct));
 
-    [Authorize(Roles = "Administrator")]
+    [Authorize(Roles = Roles.Administrator)]
     [HttpDelete("{id:int}")]
-    public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken)
-    {
-        var student = await unitOfWork.Students.GetByIdAsync(cancellationToken, id);
-        if (student is null) return NotFound();
-        if (await unitOfWork.Grades.ExistsAsync(x => x.StudentId == id, cancellationToken)) return Conflict(new { message = "No se puede eliminar el estudiante porque tiene notas asociadas." });
-        unitOfWork.Students.Remove(student);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return NoContent();
-    }
+    public async Task<IActionResult> Delete(int id, CancellationToken ct)
+        => ToResult(await academic.DeleteStudentAsync(id, ct), "No se puede eliminar el estudiante porque tiene notas asociadas.");
 }

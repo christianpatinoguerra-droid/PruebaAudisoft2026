@@ -2,6 +2,108 @@
 @inject HttpClient Http
 @inject TokenStore Session
 @inject NavigationManager Navigation
+
 <PageTitle>Seguridad | AcademicManager</PageTitle>
-@if(!Session.IsAuthenticated){<div class="access-denied">Inicia sesión para continuar.</div>}else{<div class="page-header"><div><span class="eyebrow">CUENTA Y PROTECCIÓN</span><h1>Seguridad de la cuenta</h1><p>Actualiza tus credenciales y protege tu acceso.</p></div></div><div class="security-layout"><section class="security-card"><div class="security-icon">⌑</div><span class="eyebrow">CONTRASEÑA</span><h2>Cambiar contraseña</h2><p>Usa una contraseña única de al menos 12 caracteres. Al cambiarla, las demás sesiones se cerrarán.</p><EditForm Model="form" OnValidSubmit="Change" FormName="change-password"><DataAnnotationsValidator/><label>Contraseña actual</label><InputText class="form-control" type="password" @bind-Value="form.CurrentPassword"/><ValidationMessage For="()=>form.CurrentPassword"/><label>Nueva contraseña</label><InputText class="form-control" type="password" @bind-Value="form.NewPassword"/><ValidationMessage For="()=>form.NewPassword"/><label>Confirmar nueva contraseña</label><InputText class="form-control" type="password" @bind-Value="form.ConfirmPassword"/><ValidationMessage For="()=>form.ConfirmPassword"/>@if(error is not null){<div class="error-message">@error</div>}@if(success){<div class="success-message">Contraseña actualizada. Inicia sesión de nuevo con tu nueva contraseña.</div>}<button class="primary-button full-button" type="submit" disabled="@saving">@(saving?"Actualizando...":"Actualizar contraseña")</button></EditForm></section><aside class="security-aside"><div class="shield-art">✧</div><h3>Tu cuenta, protegida.</h3><p>Recomendaciones para mantener tu acceso seguro.</p><ul><li>Usa 12 caracteres o más.</li><li>Combina letras, números y símbolos.</li><li>No reutilices contraseñas de otros servicios.</li><li>No compartas tus credenciales.</li></ul><div class="account-summary"><span>SESIÓN ACTUAL</span><strong>@Session.Email</strong><small>@Session.Role</small></div></aside></div>}
-@code{private PasswordForm form=new();private string? error;private bool success,saving;protected override void OnInitialized(){if(!Session.IsAuthenticated)Navigation.NavigateTo("/login");}private async Task Change(){error=null;success=false;if(form.NewPassword!=form.ConfirmPassword){error="La confirmación no coincide con la nueva contraseña.";return;}saving=true;try{var r=await Http.PostAsJsonAsync("api/auth/change-password",new ChangePasswordRequest(form.CurrentPassword,form.NewPassword));if(!r.IsSuccessStatusCode){error="La contraseña actual no es correcta o la nueva no cumple los requisitos.";return;}Session.Clear();Navigation.NavigateTo("/login",true);}catch{error="No fue posible actualizar la contraseña.";}finally{saving=false;}}private sealed class PasswordForm{[System.ComponentModel.DataAnnotations.Required]public string CurrentPassword{get;set;}="";[System.ComponentModel.DataAnnotations.Required,System.ComponentModel.DataAnnotations.MinLength(12)]public string NewPassword{get;set;}="";[System.ComponentModel.DataAnnotations.Required]public string ConfirmPassword{get;set;}="";}}
+
+<div class="page-header">
+    <div>
+        <MudText Typo="Typo.h4" Class="page-title" Component="h1">Seguridad de la cuenta</MudText>
+        <MudText Color="Color.Secondary">Actualiza tu contraseña y protege tu acceso.</MudText>
+    </div>
+</div>
+
+<div class="stagger">
+    <MudGrid Spacing="3">
+        <MudItem xs="12" md="7">
+            <MudPaper Elevation="0" Class="panel pa-6">
+                <MudText Typo="Typo.h6">Cambiar contraseña</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-5">
+                    Usa una contraseña única de al menos 12 caracteres. Al cambiarla se cerrarán todas tus sesiones.
+                </MudText>
+
+                <MudForm @ref="_form">
+                    <MudTextField T="string" @bind-Value="_current" Label="Contraseña actual" InputType="InputType.Password"
+                                  Variant="Variant.Outlined" Required="true" RequiredError="Ingresa tu contraseña actual." Class="mb-3" />
+                    <MudTextField T="string" @bind-Value="_new" Label="Nueva contraseña" InputType="InputType.Password"
+                                  Variant="Variant.Outlined" Required="true" RequiredError="Ingresa la nueva contraseña."
+                                  Validation="_lengthRule" Class="mb-3" />
+                    <MudTextField T="string" @bind-Value="_confirm" Label="Confirmar nueva contraseña" InputType="InputType.Password"
+                                  Variant="Variant.Outlined" Required="true" RequiredError="Confirma la nueva contraseña."
+                                  Validation="MatchRule" />
+                </MudForm>
+
+                @if (_error is not null)
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true" Class="mt-4">@_error</MudAlert>
+                }
+
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-5" OnClick="Change" Disabled="_saving"
+                           StartIcon="@Icons.Material.Filled.Key">
+                    @(_saving ? "Actualizando..." : "Actualizar contraseña")
+                </MudButton>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="5">
+            <div class="security-aside">
+                <MudIcon Icon="@Icons.Material.Filled.Shield" Style="font-size:2.5rem" />
+                <MudText Typo="Typo.h6" Class="mt-3">Recomendaciones</MudText>
+                <ul>
+                    <li>Usa 12 caracteres o más.</li>
+                    <li>Combina letras, números y símbolos.</li>
+                    <li>No reutilices contraseñas de otros servicios.</li>
+                    <li>No compartas tus credenciales.</li>
+                </ul>
+                <div class="account-summary">
+                    <span>Sesión actual</span>
+                    <strong>@Session.Email</strong>
+                    <small>@Roles.Label(Session.Role)</small>
+                </div>
+            </div>
+        </MudItem>
+    </MudGrid>
+</div>
+
+@code {
+    private readonly Func<string, string?> _lengthRule = value =>
+        value is { Length: >= 12 } ? null : "Debe tener al menos 12 caracteres.";
+
+    private MudForm _form = null!;
+    private string _current = "";
+    private string _new = "";
+    private string _confirm = "";
+    private string? _error;
+    private bool _saving;
+
+    private Func<string, string?> MatchRule => value =>
+        value == _new ? null : "La confirmación no coincide con la nueva contraseña.";
+
+    private async Task Change()
+    {
+        await _form.Validate();
+        if (!_form.IsValid) return;
+
+        _saving = true;
+        _error = null;
+        try
+        {
+            var response = await Http.PostAsJsonAsync("api/auth/change-password", new ChangePasswordRequest(_current, _new));
+            if (!response.IsSuccessStatusCode)
+            {
+                _error = await ApiErrors.ReadAsync(response, "No fue posible actualizar la contraseña.");
+                return;
+            }
+
+            Session.Clear();
+            Navigation.NavigateTo("/login", forceLoad: true);
+        }
+        catch (HttpRequestException)
+        {
+            _error = "No fue posible actualizar la contraseña.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

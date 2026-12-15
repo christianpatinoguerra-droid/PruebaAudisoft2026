@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using AcademicManager.Contracts;
 
 namespace AcademicManager.Models;
 
@@ -32,7 +33,7 @@ public sealed class User
     public int Id { get; set; }
     [Required, MaxLength(160)] public string Email { get; set; } = string.Empty;
     [Required] public string PasswordHash { get; set; } = string.Empty;
-    [Required, MaxLength(40)] public string Role { get; set; } = "Administrator";
+    [Required, MaxLength(40)] public string Role { get; set; } = Roles.Viewer;
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public ICollection<RefreshToken> RefreshTokens { get; set; } = new List<RefreshToken>();
 }

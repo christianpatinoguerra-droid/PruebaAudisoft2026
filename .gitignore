@@ -3,8 +3,5 @@ obj/
 .vs/
 *.user
 *.suo
-*.db
-*.db-shm
-*.db-wal
-appsettings.*.local.json
 secrets.json
+appsettings.*.local.json

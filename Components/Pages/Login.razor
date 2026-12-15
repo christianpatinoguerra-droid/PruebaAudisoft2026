@@ -1,43 +1,134 @@
 @page "/login"
+@using Microsoft.AspNetCore.Hosting
+@using Microsoft.Extensions.Configuration
 @inject HttpClient Http
 @inject TokenStore Session
 @inject NavigationManager Navigation
-@inject IJSRuntime JS
+@inject IWebHostEnvironment HostEnvironment
+@inject IConfiguration Configuration
+
 <PageTitle>Iniciar sesión | AcademicManager</PageTitle>
+
 <div class="login-screen">
-    <section class="login-aside"><a class="brand brand-white" href="/"><span class="brand-mark">A</span><span>Academic<span class="brand-light">Manager</span></span></a><div class="login-message"><span class="eyebrow">PLATAFORMA ACADÉMICA</span><h1>Todo tu entorno académico en un solo lugar.</h1><p>Una forma clara y segura de administrar estudiantes, profesores y calificaciones.</p></div><span class="login-footnote">AcademicManager · Gestión académica</span></section>
-    <section class="login-content"><div class="login-form-wrap"><span class="eyebrow">BIENVENIDO</span><h2>Iniciar sesión</h2><p class="muted">Ingresa tus credenciales para continuar.</p>
-        <EditForm Model="model" OnValidSubmit="SignIn" FormName="login">
-            <DataAnnotationsValidator />
-            <label>Correo electrónico</label><InputText @bind-Value="model.Email" type="email" class="form-control" placeholder="nombre@institucion.com" />
-            <ValidationMessage For="() => model.Email" />
-            <label>Contraseña</label><InputText @bind-Value="model.Password" type="password" class="form-control" placeholder="Tu contraseña" />
-            <ValidationMessage For="() => model.Password" />
-            @if (!string.IsNullOrWhiteSpace(error)) { <div class="error-message">@error</div> }
-            <button class="primary-button full-button" type="submit" disabled="@busy">@(busy ? "Verificando..." : "Ingresar")</button>
-        </EditForm>
-        <div class="demo-access"><strong>Acceso inicial</strong><span>admin@academicmanager.local</span><span>Admin123!Change</span><small>Cambia estas credenciales después del primer acceso.</small></div>
-    </div></section>
+    <section class="login-aside">
+        <div class="login-blob login-blob-a"></div>
+        <div class="login-blob login-blob-b"></div>
+        <div class="login-blob login-blob-c"></div>
+        <div class="brand brand-white">
+            <span class="brand-mark"><MudIcon Icon="@Icons.Material.Filled.School" /></span>
+            <span>Academic<span class="brand-light">Manager</span></span>
+        </div>
+        <div class="login-message">
+            <MudText Typo="Typo.h3" Component="h1" Class="login-title">Todo tu entorno académico en un solo lugar.</MudText>
+            <MudText Class="login-sub">Administra estudiantes, profesores y calificaciones de forma clara y segura.</MudText>
+        </div>
+        <span class="login-footnote">AcademicManager</span>
+    </section>
+
+    <section class="login-content">
+        <div class="login-form-wrap">
+            <MudText Typo="Typo.h4" Class="page-title">Iniciar sesión</MudText>
+            <MudText Color="Color.Secondary" Class="mb-6">Ingresa tus credenciales para continuar.</MudText>
+
+            <EditForm Model="_model" OnValidSubmit="SignIn">
+                <DataAnnotationsValidator />
+                <MudTextField T="string" @bind-Value="_model.Email" For="() => _model.Email" Label="Correo electrónico"
+                              InputType="InputType.Email" Variant="Variant.Outlined"
+                              Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Email" Class="mb-3" />
+                <MudTextField T="string" @bind-Value="_model.Password" For="() => _model.Password" Label="Contraseña"
+                              InputType="@_passwordType" Variant="Variant.Outlined"
+                              Adornment="Adornment.End" AdornmentIcon="@_passwordIcon" OnAdornmentClick="TogglePassword" />
+
+                @if (!string.IsNullOrWhiteSpace(_error))
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true" Class="mt-4">@_error</MudAlert>
+                }
+
+                <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large"
+                           FullWidth="true" Class="mt-5" Disabled="_busy">
+                    @if (_busy)
+                    {
+                        <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                        <span>Verificando...</span>
+                    }
+                    else
+                    {
+                        <span>Ingresar</span>
+                    }
+                </MudButton>
+            </EditForm>
+
+            @if (HostEnvironment.IsDevelopment())
+            {
+                <div class="dev-hint">
+                    <strong>Acceso de desarrollo</strong>
+                    <span>@Configuration["Seed:AdminEmail"]</span>
+                    <span>@Configuration["Seed:AdminPassword"]</span>
+                </div>
+            }
+        </div>
+    </section>
 </div>
+
 @code {
-    private LoginModel model = new();
-    private string? error;
-    private bool busy;
-    protected override void OnInitialized() { if (Session.IsAuthenticated) Navigation.NavigateTo("/"); }
+    private readonly LoginModel _model = new();
+    private string? _error;
+    private bool _busy;
+    private bool _showPassword;
+
+    private InputType _passwordType => _showPassword ? InputType.Text : InputType.Password;
+    private string _passwordIcon => _showPassword ? Icons.Material.Filled.VisibilityOff : Icons.Material.Filled.Visibility;
+
+    protected override void OnInitialized()
+    {
+        if (Session.IsAuthenticated) Navigation.NavigateTo("/");
+    }
+
+    private void TogglePassword() => _showPassword = !_showPassword;
+
     private async Task SignIn()
     {
-        busy = true; error = null;
+        _busy = true;
+        _error = null;
         try
         {
-            var response = await Http.PostAsJsonAsync("api/auth/login", new LoginRequest(model.Email, model.Password));
-            if (!response.IsSuccessStatusCode) { error = "Correo o contraseña incorrectos."; return; }
+            var response = await Http.PostAsJsonAsync("api/auth/login", new LoginRequest(_model.Email, _model.Password));
+            if (!response.IsSuccessStatusCode)
+            {
+                _error = "Correo o contraseña incorrectos.";
+                return;
+            }
+
             var result = await response.Content.ReadFromJsonAsync<TokenResponse>();
-            if (result is null) { error = "No fue posible iniciar sesión."; return; }
-            Session.AccessToken = result.AccessToken; Session.RefreshToken = result.RefreshToken; Session.Email = result.Email; Session.Role = result.Role;
+            if (result is null)
+            {
+                _error = "No fue posible iniciar sesión.";
+                return;
+            }
+
+            Session.AccessToken = result.AccessToken;
+            Session.RefreshToken = result.RefreshToken;
+            Session.Email = result.Email;
+            Session.Role = result.Role;
             Navigation.NavigateTo("/");
         }
-        catch { error = "No fue posible conectar con el servidor."; }
-        finally { busy = false; }
+        catch (HttpRequestException)
+        {
+            _error = "No fue posible conectar con el servidor.";
+        }
+        finally
+        {
+            _busy = false;
+        }
     }
-    private sealed class LoginModel { [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.EmailAddress] public string Email { get; set; } = ""; [System.ComponentModel.DataAnnotations.Required] public string Password { get; set; } = ""; }
+
+    private sealed class LoginModel
+    {
+        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "Ingresa tu correo.")]
+        [System.ComponentModel.DataAnnotations.EmailAddress(ErrorMessage = "El correo no es válido.")]
+        public string Email { get; set; } = "";
+
+        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "Ingresa tu contraseña.")]
+        public string Password { get; set; } = "";
+    }
 }

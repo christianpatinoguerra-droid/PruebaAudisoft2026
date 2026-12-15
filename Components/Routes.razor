@@ -4,6 +4,12 @@
         <FocusOnNavigate RouteData="routeData" Selector="h1" />
     </Found>
     <NotFound>
-        <LayoutView Layout="typeof(MainLayout)"><div class="empty-state">No encontramos esta página.</div></LayoutView>
+        <LayoutView Layout="typeof(MainLayout)">
+            <div class="not-found">
+                <MudIcon Icon="@Icons.Material.Filled.SearchOff" Style="font-size:4rem" Color="Color.Primary" />
+                <MudText Typo="Typo.h5" Class="mt-3">No encontramos esta página</MudText>
+                <MudButton Href="/" Variant="Variant.Filled" Color="Color.Primary" Class="mt-4">Volver al inicio</MudButton>
+            </div>
+        </LayoutView>
     </NotFound>
 </Router>

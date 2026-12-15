@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
+using Microsoft.Extensions.Configuration;
 
 namespace AcademicManager.Data;
 
@@ -7,8 +8,16 @@ public sealed class AppDbContextFactory : IDesignTimeDbContextFactory<AppDbConte
 {
     public AppDbContext CreateDbContext(string[] args)
     {
+        var configuration = new ConfigurationBuilder()
+            .SetBasePath(Directory.GetCurrentDirectory())
+            .AddJsonFile("appsettings.json", optional: false)
+            .AddJsonFile("appsettings.Development.json", optional: true)
+            .AddUserSecrets<AppDbContextFactory>(optional: true)
+            .AddEnvironmentVariables()
+            .Build();
+
         var options = new DbContextOptionsBuilder<AppDbContext>()
-            .UseSqlServer("Server=CAMILO\\SQLEXPRESS;Database=AcademicManagerDb;Trusted_Connection=True;TrustServerCertificate=True")
+            .UseSqlServer(configuration.GetConnectionString("DefaultConnection"))
             .Options;
         return new AppDbContext(options);
     }

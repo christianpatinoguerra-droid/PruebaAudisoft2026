@@ -2,37 +2,145 @@
 @inject TokenStore Session
 @inject NavigationManager Navigation
 @inject HttpClient Http
-<div class="app-shell">
-    @if (Session.IsAuthenticated)
-    {
-        <aside class="sidebar">
-            <a class="brand" href="/"><span class="brand-mark">A</span><span>Academic<span class="brand-light">Manager</span></span></a>
-            <div class="nav-caption">GESTIÓN ACADÉMICA</div>
-            <NavLink href="/" Match="NavLinkMatch.All"><span class="nav-icon">⌂</span> Resumen</NavLink>
-            <NavLink href="/students"><span class="nav-icon">◉</span> Estudiantes</NavLink>
-            <NavLink href="/teachers"><span class="nav-icon">♙</span> Profesores</NavLink>
-            <NavLink href="/grades"><span class="nav-icon">▤</span> Notas</NavLink>
-            @if (Session.Role == "Administrator")
-            {
-                <div class="nav-caption nav-caption-spaced">ADMINISTRACIÓN</div>
-                <NavLink href="/users"><span class="nav-icon">♧</span> Usuarios y roles</NavLink>
-            }
-            <NavLink href="/security"><span class="nav-icon">⌑</span> Seguridad</NavLink>
-            <div class="sidebar-bottom"><div class="avatar">@Session.Email?.FirstOrDefault()</div><div class="user-meta"><strong>@Session.Email</strong><span>@(Session.Role ?? "Usuario")</span></div><button class="icon-button" title="Cerrar sesión" @onclick="Logout">↗</button></div>
-        </aside>
-    }
-    <main class="main-area">
-        @Body
-    </main>
-</div>
+
+<MudThemeProvider @ref="_themeProvider" @bind-IsDarkMode="_isDarkMode" Theme="_theme" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+@if (Session.IsAuthenticated)
+{
+    <MudLayout>
+        <MudAppBar Elevation="0" Class="app-bar">
+            <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start" OnClick="ToggleDrawer" />
+            <MudSpacer />
+            <MudTooltip Text="@(_isDarkMode ? "Modo claro" : "Modo oscuro")">
+                <MudIconButton Icon="@(_isDarkMode ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode)"
+                               Color="Color.Inherit" OnClick="ToggleTheme" />
+            </MudTooltip>
+            <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                <ActivatorContent>
+                    <MudAvatar Color="Color.Primary" Size="Size.Small" Class="ml-2 avatar-btn">@Initial</MudAvatar>
+                </ActivatorContent>
+                <ChildContent>
+                    <div class="menu-user">
+                        <MudText Typo="Typo.subtitle2">@Session.Email</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@Roles.Label(Session.Role)</MudText>
+                    </div>
+                    <MudDivider />
+                    <MudMenuItem Href="/security" Icon="@Icons.Material.Filled.Lock">Seguridad</MudMenuItem>
+                    <MudMenuItem OnClick="Logout" Icon="@Icons.Material.Filled.Logout">Cerrar sesión</MudMenuItem>
+                </ChildContent>
+            </MudMenu>
+        </MudAppBar>
+
+        <MudDrawer @bind-Open="_drawerOpen" Elevation="0" ClipMode="DrawerClipMode.Never"
+                   Variant="DrawerVariant.Responsive" Breakpoint="Breakpoint.Md" Class="app-drawer">
+            <div class="brand">
+                <span class="brand-mark"><MudIcon Icon="@Icons.Material.Filled.School" /></span>
+                <span>Academic<span class="brand-light">Manager</span></span>
+            </div>
+            <MudNavMenu Class="px-2">
+                <MudText Typo="Typo.overline" Class="nav-caption">Gestión académica</MudText>
+                <MudNavLink Href="/" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Home">Inicio</MudNavLink>
+                <MudNavLink Href="/students" Icon="@Icons.Material.Filled.Groups">Estudiantes</MudNavLink>
+                <MudNavLink Href="/teachers" Icon="@Icons.Material.Filled.Person">Profesores</MudNavLink>
+                <MudNavLink Href="/grades" Icon="@Icons.Material.Filled.Grading">Notas</MudNavLink>
+
+                @if (Session.Role == Roles.Administrator)
+                {
+                    <MudText Typo="Typo.overline" Class="nav-caption mt-4">Administración</MudText>
+                    <MudNavLink Href="/users" Icon="@Icons.Material.Filled.ManageAccounts">Usuarios y roles</MudNavLink>
+                }
+
+                <MudText Typo="Typo.overline" Class="nav-caption mt-4">Cuenta</MudText>
+                <MudNavLink Href="/security" Icon="@Icons.Material.Filled.Lock">Seguridad</MudNavLink>
+            </MudNavMenu>
+        </MudDrawer>
+
+        <MudMainContent>
+            <MudContainer MaxWidth="MaxWidth.Large" Class="py-8">
+                <div class="page-enter" @key="Navigation.Uri">
+                    @Body
+                </div>
+            </MudContainer>
+        </MudMainContent>
+    </MudLayout>
+}
+else if (IsLoginPage)
+{
+    @Body
+}
+
 @code {
+    private MudThemeProvider _themeProvider = null!;
+    private bool _isDarkMode;
+    private bool _drawerOpen = true;
+
+    private readonly MudTheme _theme = new()
+    {
+        PaletteLight = new PaletteLight
+        {
+            Primary = "#4f46e5",
+            Secondary = "#64748b",
+            Background = "#f5f6fb",
+            Surface = "#ffffff",
+            AppbarBackground = "#ffffff",
+            AppbarText = "#1e293b",
+            DrawerBackground = "#ffffff",
+            DrawerText = "#475569",
+            DrawerIcon = "#64748b"
+        },
+        PaletteDark = new PaletteDark
+        {
+            Primary = "#818cf8",
+            Secondary = "#94a3b8",
+            Background = "#0b1120",
+            Surface = "#141c2f",
+            AppbarBackground = "#0b1120",
+            AppbarText = "#e2e8f0",
+            DrawerBackground = "#0f1729",
+            DrawerText = "#cbd5e1",
+            DrawerIcon = "#94a3b8"
+        },
+        LayoutProperties = new LayoutProperties { DefaultBorderRadius = "12px" },
+        Typography = new Typography
+        {
+            Default = new DefaultTypography { FontFamily = new[] { "Inter", "Roboto", "Helvetica", "Arial", "sans-serif" } }
+        }
+    };
+
+    private string Initial => string.IsNullOrWhiteSpace(Session.Email) ? "?" : Session.Email[..1].ToUpperInvariant();
+
+    private bool IsLoginPage =>
+        Navigation.ToBaseRelativePath(Navigation.Uri).StartsWith("login", StringComparison.OrdinalIgnoreCase);
+
+    protected override void OnParametersSet()
+    {
+        if (!Session.IsAuthenticated && !IsLoginPage)
+            Navigation.NavigateTo("/login");
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _isDarkMode = await _themeProvider.GetSystemDarkModeAsync();
+            StateHasChanged();
+        }
+    }
+
+    private void ToggleDrawer() => _drawerOpen = !_drawerOpen;
+    private void ToggleTheme() => _isDarkMode = !_isDarkMode;
+
     private async Task Logout()
     {
         if (!string.IsNullOrWhiteSpace(Session.RefreshToken))
         {
-            try { await Http.PostAsJsonAsync("api/auth/logout", new RefreshRequest(Session.RefreshToken)); } catch { }
+            try { await Http.PostAsJsonAsync("api/auth/logout", new RefreshRequest(Session.RefreshToken)); }
+            catch (HttpRequestException) { }
         }
         Session.Clear();
-        Navigation.NavigateTo("/login", true);
+        Navigation.NavigateTo("/login", forceLoad: true);
     }
 }

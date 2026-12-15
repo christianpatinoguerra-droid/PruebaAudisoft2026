@@ -1,0 +1,245 @@
+@inject HttpClient Http
+@inject TokenStore Session
+@inject ISnackbar Snackbar
+
+<div class="page-header">
+    <div>
+        <MudText Typo="Typo.h4" Class="page-title" Component="h1">@Title</MudText>
+        <MudText Color="Color.Secondary">@Subtitle</MudText>
+    </div>
+    @if (CanWrite)
+    {
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="OpenCreate">
+            Nuevo @Singular
+        </MudButton>
+    }
+</div>
+
+<MudPaper Elevation="0" Class="panel">
+    <div class="panel-toolbar">
+        <MudTextField T="string" @bind-Value="_search" @bind-Value:after="OnSearchChanged"
+                      Immediate="true" DebounceInterval="350" Placeholder="Buscar por nombre..."
+                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                      Variant="Variant.Outlined" Margin="Margin.Dense" Class="search-field" />
+        <MudText Typo="Typo.caption" Color="Color.Secondary">@_totalCount registros</MudText>
+    </div>
+
+    <MudTable Items="_items" Hover="true" Elevation="0" Loading="_loading" Breakpoint="Breakpoint.Xs">
+        <HeaderContent>
+            <MudTh Style="width:90px">ID</MudTh>
+            <MudTh>Nombre</MudTh>
+            <MudTh Style="text-align:right">Acciones</MudTh>
+        </HeaderContent>
+        <RowTemplate Context="item">
+            <MudTd DataLabel="ID"><span class="id-cell">#@item.Id</span></MudTd>
+            <MudTd DataLabel="Nombre">
+                <div class="name-cell">
+                    <MudAvatar Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined">@(item.Name[..1].ToUpperInvariant())</MudAvatar>
+                    <strong>@item.Name</strong>
+                </div>
+            </MudTd>
+            <MudTd DataLabel="Acciones" Style="text-align:right">
+                @if (CanWrite)
+                {
+                    <MudTooltip Text="Editar">
+                        <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" OnClick="@(() => OpenEdit(item))" />
+                    </MudTooltip>
+                    <MudTooltip Text="Eliminar">
+                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" OnClick="@(() => AskDelete(item))" />
+                    </MudTooltip>
+                }
+                else
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Solo lectura</MudText>
+                }
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <div class="empty-state">
+                <MudIcon Icon="@Icons.Material.Filled.SearchOff" Size="Size.Large" />
+                <MudText Typo="Typo.subtitle1">No hay registros para mostrar</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary">Prueba con otra búsqueda o crea un nuevo registro.</MudText>
+            </div>
+        </NoRecordsContent>
+    </MudTable>
+
+    <div class="panel-footer">
+        <MudText Typo="Typo.caption" Color="Color.Secondary">Página @_currentPage de @Math.Max(_totalPages, 1)</MudText>
+        <MudPagination Count="@Math.Max(_totalPages, 1)" Selected="_currentPage" SelectedChanged="GoToPage"
+                       Size="Size.Small" Color="Color.Primary" />
+    </div>
+</MudPaper>
+
+<MudDialog @bind-Visible="_dialogOpen" Options="_dialogOptions">
+    <TitleContent>
+        <MudText Typo="Typo.h6">@(_editingId.HasValue ? "Editar" : "Nuevo") @Singular</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudForm @ref="_form" Class="pt-2">
+            <MudTextField T="string" @bind-Value="_name" Label="Nombre" Variant="Variant.Outlined"
+                          Required="true" RequiredError="El nombre es obligatorio." Validation="_nameRule"
+                          MaxLength="120" Immediate="true" />
+        </MudForm>
+        @if (_formError is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_formError</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="CloseDialog">Cancelar</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Save" Disabled="_saving">
+            @(_saving ? "Guardando..." : "Guardar")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+<ConfirmDialog @bind-Visible="_confirmOpen" Title="@($"Eliminar {Singular}")"
+               Message="@($"¿Deseas eliminar a '{_pendingDelete?.Name}'? Esta acción no se puede deshacer.")"
+               OnConfirm="Delete" />
+
+@code {
+    private const int PageSize = 10;
+
+    private sealed record NamedItem(int Id, string Name);
+
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string Subtitle { get; set; } = "";
+    [Parameter] public string Resource { get; set; } = "";
+    [Parameter] public string Singular { get; set; } = "";
+
+    private readonly DialogOptions _dialogOptions = new() { MaxWidth = MaxWidth.Small, FullWidth = true };
+    private readonly Func<string, string?> _nameRule = value =>
+        string.IsNullOrWhiteSpace(value) || value.Trim().Length < 2 ? "El nombre debe tener al menos 2 caracteres." : null;
+
+    private List<NamedItem> _items = [];
+    private MudForm _form = null!;
+    private NamedItem? _pendingDelete;
+    private string _search = "";
+    private string _name = "";
+    private string? _formError;
+    private int _currentPage = 1;
+    private int _totalCount;
+    private int _totalPages;
+    private int? _editingId;
+    private bool _loading;
+    private bool _saving;
+    private bool _dialogOpen;
+    private bool _confirmOpen;
+
+    private bool CanWrite => Session.Role == Roles.Administrator;
+
+    protected override async Task OnInitializedAsync() => await Load();
+
+    private async Task Load()
+    {
+        _loading = true;
+        try
+        {
+            var url = $"api/{Resource}?page={_currentPage}&pageSize={PageSize}&search={Uri.EscapeDataString(_search ?? "")}";
+            var result = await Http.GetFromJsonAsync<PagedResponse<NamedItem>>(url);
+            _items = result?.Items.ToList() ?? [];
+            _totalCount = result?.TotalCount ?? 0;
+            _totalPages = result?.TotalPages ?? 0;
+        }
+        catch (HttpRequestException)
+        {
+            Snackbar.Add("No fue posible cargar los registros.", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task OnSearchChanged()
+    {
+        _currentPage = 1;
+        await Load();
+    }
+
+    private async Task GoToPage(int page)
+    {
+        _currentPage = page;
+        await Load();
+    }
+
+    private void OpenCreate()
+    {
+        _editingId = null;
+        _name = "";
+        _formError = null;
+        _dialogOpen = true;
+    }
+
+    private void OpenEdit(NamedItem item)
+    {
+        _editingId = item.Id;
+        _name = item.Name;
+        _formError = null;
+        _dialogOpen = true;
+    }
+
+    private void CloseDialog() => _dialogOpen = false;
+
+    private async Task Save()
+    {
+        await _form.Validate();
+        if (!_form.IsValid) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var payload = new { Name = _name.Trim() };
+            var response = _editingId is { } id
+                ? await Http.PutAsJsonAsync($"api/{Resource}/{id}", payload)
+                : await Http.PostAsJsonAsync($"api/{Resource}", payload);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                _formError = await ApiErrors.ReadAsync(response);
+                return;
+            }
+
+            _dialogOpen = false;
+            Snackbar.Add(_editingId.HasValue ? "Registro actualizado." : "Registro creado.", Severity.Success);
+            await Load();
+        }
+        catch (HttpRequestException)
+        {
+            _formError = "No fue posible guardar la información.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void AskDelete(NamedItem item)
+    {
+        _pendingDelete = item;
+        _confirmOpen = true;
+    }
+
+    private async Task Delete()
+    {
+        if (_pendingDelete is null) return;
+        try
+        {
+            var response = await Http.DeleteAsync($"api/{Resource}/{_pendingDelete.Id}");
+            if (!response.IsSuccessStatusCode)
+            {
+                Snackbar.Add(await ApiErrors.ReadAsync(response), Severity.Error);
+                return;
+            }
+
+            if (_items.Count == 1 && _currentPage > 1) _currentPage--;
+            Snackbar.Add("Registro eliminado.", Severity.Success);
+            await Load();
+        }
+        catch (HttpRequestException)
+        {
+            Snackbar.Add("No fue posible eliminar el registro.", Severity.Error);
+        }
+    }
+}
