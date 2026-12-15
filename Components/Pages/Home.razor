@@ -1,0 +1,77 @@
+@page "/"
+@using System.Net.Http.Json
+@inject TokenStore Session
+@inject NavigationManager Navigation
+@inject HttpClient Http
+<PageTitle>Panel ejecutivo | AcademicManager</PageTitle>
+@if (!Session.IsAuthenticated)
+{
+    <div class="login-redirect"><h1>AcademicManager</h1><p>Gestiona estudiantes, profesores y calificaciones desde un solo lugar.</p><a class="primary-button" href="/login">Iniciar sesión</a></div>
+}
+else if (loading)
+{ <div class="loading-state"><span class="loader"></span> Preparando tu panel ejecutivo...</div> }
+else if (stats is not null)
+{
+    <div class="dashboard-topline"><div><span class="eyebrow">ACADEMIC INTELLIGENCE · @DateTime.Now.ToString("dd MMM yyyy").ToUpperInvariant()</span><h1>Panel ejecutivo</h1><p>Una vista en tiempo real del rendimiento de tu institución.</p></div><div class="live-pill"><span></span> SISTEMA OPERATIVO</div></div>
+    <section class="hero-dashboard"><div class="hero-copy"><span class="hero-kicker">VISIÓN GENERAL · 2026</span><h2>Los datos cuentan<br/><em>la historia del progreso.</em></h2><p>Monitorea el pulso académico, detecta oportunidades y toma decisiones con información clara.</p><a href="/grades" class="hero-link">Explorar calificaciones <span>↗</span></a></div><div class="hero-orbit"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="orbit-core"><strong>@stats.AverageGrade.ToString("0.00")</strong><span>PROMEDIO GLOBAL</span><small>/ 5.00</small></div><div class="orbit-tag orbit-tag-a">✦ @stats.ExcellentGrades excelentes</div><div class="orbit-tag orbit-tag-b">↗ @PassRate% aprobación</div></div></section>
+    <div class="section-heading"><div><span class="eyebrow">INDICADORES CLAVE</span><h2>Tu institución en números</h2></div><span class="updated-label">● Datos actualizados al consultar</span></div>
+    <div class="metric-grid">
+      <article class="metric-card metric-blue"><div class="metric-head"><span>Estudiantes</span><span class="metric-icon">♙</span></div><strong>@stats.Students.ToString("N0")</strong><small>Personas en formación</small><div class="metric-track"><i style="width:@(Math.Min(stats.Students * 5,100))%"></i></div></article>
+      <article class="metric-card metric-purple"><div class="metric-head"><span>Profesores</span><span class="metric-icon">✦</span></div><strong>@stats.Teachers.ToString("N0")</strong><small>Equipo docente registrado</small><div class="metric-track"><i style="width:@(Math.Min(stats.Teachers * 10,100))%"></i></div></article>
+      <article class="metric-card metric-orange"><div class="metric-head"><span>Calificaciones</span><span class="metric-icon">▤</span></div><strong>@stats.Grades.ToString("N0")</strong><small>Evaluaciones registradas</small><div class="metric-track"><i style="width:@(Math.Min(stats.Grades * 3,100))%"></i></div></article>
+      <article class="metric-card metric-green"><div class="metric-head"><span>Tasa de aprobación</span><span class="metric-icon">↗</span></div><strong>@PassRate%</strong><small>@stats.PassingGrades aprobadas · corte 3.0</small><div class="metric-track"><i style="width:@PassRate%"></i></div></article>
+    </div>
+    <div class="insights-grid"><section class="insight-panel"><div class="panel-title"><div><span class="eyebrow">RENDIMIENTO</span><h3>Distribución de resultados</h3></div><span class="chart-caption">Escala de 0 a 5</span></div><div class="grade-spectrum"><div class="spectrum-summary"><strong>@stats.Grades</strong><span>notas analizadas</span></div><div class="spectrum-bar"><i class="bar-fail" style="width:@Percent(stats.FailingGrades)%"></i><i class="bar-pass" style="width:@Percent(stats.PassingGrades - stats.ExcellentGrades)%"></i><i class="bar-excellent" style="width:@Percent(stats.ExcellentGrades)%"></i></div><div class="legend-row"><span><i class="dot fail"></i> Por mejorar <b>@stats.FailingGrades</b></span><span><i class="dot pass"></i> Aprobadas <b>@(stats.PassingGrades-stats.ExcellentGrades)</b></span><span><i class="dot excellent"></i> Excelentes <b>@stats.ExcellentGrades</b></span></div></div><div class="insight-foot">El umbral de aprobación está establecido en 3.0 sobre 5.0.</div></section>
+    <section class="insight-panel"><div class="panel-title"><div><span class="eyebrow">TOP ACADÉMICO</span><h3>Mejor rendimiento</h3></div><span class="trophy-mark">♛</span></div>@if (stats.TopStudents.Count == 0) { <div class="empty-mini">Aún no hay notas para construir el ranking.</div> } else { <div class="ranking-list">@for (var i=0;i<stats.TopStudents.Count;i++){var student=stats.TopStudents[i];<div class="ranking-item"><span class="rank-number">0@(i+1)</span><div class="rank-info"><strong>@student.Name</strong><small>@student.Grades evaluaciones</small></div><b>@student.Average.ToString("0.00")<small>/5</small></b></div>}</div> }</section></div>
+    <section class="recent-panel"><div class="panel-title"><div><span class="eyebrow">ACTIVIDAD RECIENTE</span><h3>Últimas calificaciones</h3></div><a href="/grades" class="text-link">Ver todas ↗</a></div>@if (stats.RecentGrades.Count == 0){<div class="empty-mini">Todavía no hay calificaciones registradas. ¡Comienza creando la primera!</div>}else{<div class="recent-table"><div class="recent-row recent-header"><span>Evaluación</span><span>Estudiante</span><span>Profesor</span><span>Resultado</span></div>@foreach(var grade in stats.RecentGrades){<div class="recent-row"><strong>@grade.Subject</strong><span>@grade.Student</span><span>@grade.Teacher</span><span class="score-chip @(grade.Value>=3?"score-good":"score-low")">@grade.Value.ToString("0.0") / 5</span></div>}</div>}</section>
+}
+else { <div class="empty-state">No fue posible obtener las métricas. Verifica la conexión e intenta actualizar.</div> }
+@code {
+    private DashboardStatsResponse? stats;
+    private bool loading = true;
+    private string? errorMessage;
+
+    private int PassRate =>
+        stats is null || stats.Grades == 0
+            ? 0
+            : (int)Math.Round(
+                stats.PassingGrades * 100d / stats.Grades);
+
+    private int Percent(int value) =>
+        stats is null || stats.Grades == 0
+            ? 0
+            : (int)Math.Round(
+                Math.Max(0, value) * 100d / stats.Grades);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Session.IsAuthenticated)
+        {
+            Navigation.NavigateTo("/login");
+            return;
+        }
+
+        try
+        {
+            stats = await Http.GetFromJsonAsync<DashboardStatsResponse>(
+                "api/analytics/dashboard");
+
+            if (stats is null)
+            {
+                errorMessage = "El servidor no devolvió información.";
+            }
+        }
+        catch (HttpRequestException)
+        {
+            errorMessage = "No fue posible conectar con el servidor.";
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            errorMessage = "La respuesta del servidor tiene un formato inválido.";
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+}

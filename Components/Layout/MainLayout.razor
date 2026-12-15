@@ -1,0 +1,38 @@
+@inherits LayoutComponentBase
+@inject TokenStore Session
+@inject NavigationManager Navigation
+@inject HttpClient Http
+<div class="app-shell">
+    @if (Session.IsAuthenticated)
+    {
+        <aside class="sidebar">
+            <a class="brand" href="/"><span class="brand-mark">A</span><span>Academic<span class="brand-light">Manager</span></span></a>
+            <div class="nav-caption">GESTIÓN ACADÉMICA</div>
+            <NavLink href="/" Match="NavLinkMatch.All"><span class="nav-icon">⌂</span> Resumen</NavLink>
+            <NavLink href="/students"><span class="nav-icon">◉</span> Estudiantes</NavLink>
+            <NavLink href="/teachers"><span class="nav-icon">♙</span> Profesores</NavLink>
+            <NavLink href="/grades"><span class="nav-icon">▤</span> Notas</NavLink>
+            @if (Session.Role == "Administrator")
+            {
+                <div class="nav-caption nav-caption-spaced">ADMINISTRACIÓN</div>
+                <NavLink href="/users"><span class="nav-icon">♧</span> Usuarios y roles</NavLink>
+            }
+            <NavLink href="/security"><span class="nav-icon">⌑</span> Seguridad</NavLink>
+            <div class="sidebar-bottom"><div class="avatar">@Session.Email?.FirstOrDefault()</div><div class="user-meta"><strong>@Session.Email</strong><span>@(Session.Role ?? "Usuario")</span></div><button class="icon-button" title="Cerrar sesión" @onclick="Logout">↗</button></div>
+        </aside>
+    }
+    <main class="main-area">
+        @Body
+    </main>
+</div>
+@code {
+    private async Task Logout()
+    {
+        if (!string.IsNullOrWhiteSpace(Session.RefreshToken))
+        {
+            try { await Http.PostAsJsonAsync("api/auth/logout", new RefreshRequest(Session.RefreshToken)); } catch { }
+        }
+        Session.Clear();
+        Navigation.NavigateTo("/login", true);
+    }
+}

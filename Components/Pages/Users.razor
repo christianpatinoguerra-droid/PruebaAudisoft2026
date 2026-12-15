@@ -1,0 +1,437 @@
+
+@page "/users"
+
+@inject HttpClient Http
+@inject TokenStore Session
+@inject NavigationManager Navigation
+
+<PageTitle>Usuarios y roles | AcademicManager</PageTitle>
+
+@if (!Session.IsAuthenticated)
+{
+    <div class="access-denied">
+        <h2>Sesión no iniciada</h2>
+        <p>Debes iniciar sesión para continuar.</p>
+    </div>
+}
+else if (Session.Role != "Administrator")
+{
+    <div class="access-denied">
+        <h2>Acceso restringido</h2>
+        <p>Solo un administrador puede gestionar usuarios y roles.</p>
+    </div>
+}
+else
+{
+    <!-- ENCABEZADO -->
+    <div class="page-header">
+        <div>
+            <span class="eyebrow">CENTRO DE CONTROL</span>
+            <h1>Usuarios y roles</h1>
+            <p>Controla quién accede a la plataforma y qué puede hacer.</p>
+        </div>
+
+        <button class="primary-button" @onclick="OpenCreate">
+            ＋ Crear usuario
+        </button>
+    </div>
+
+    <!-- INTRODUCCIÓN -->
+    <div class="role-intro">
+        <div class="role-intro-icon">♧</div>
+
+        <div>
+            <strong>Acceso bajo control</strong>
+            <p>
+                Asigna permisos por perfil. Los cambios de rol
+                revocan las sesiones activas del usuario.
+            </p>
+        </div>
+    </div>
+
+    <!-- TARJETAS DE ROLES -->
+    <div class="role-cards">
+        <div>
+            <span class="role-dot admin"></span>
+            <strong>Administrador</strong>
+            <small>Control total y gestión de cuentas.</small>
+        </div>
+
+        <div>
+            <span class="role-dot teacher"></span>
+            <strong>Profesor</strong>
+            <small>Perfil docente para operar el entorno.</small>
+        </div>
+
+        <div>
+            <span class="role-dot viewer"></span>
+            <strong>Consulta</strong>
+            <small>Acceso de solo lectura a los módulos.</small>
+        </div>
+    </div>
+
+    <!-- DIRECTORIO -->
+    <section class="content-panel users-panel">
+        <div class="toolbar">
+            <strong>Directorio de acceso</strong>
+            <span class="result-count">@users.Count cuentas</span>
+        </div>
+
+        @if (loading)
+        {
+            <div class="loading-state">
+                Cargando usuarios...
+            </div>
+        }
+        else if (users.Count == 0)
+        {
+            <div class="empty-state">
+                No hay usuarios registrados.
+            </div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Usuario</th>
+                            <th>Rol asignado</th>
+                            <th>Creado</th>
+                            <th class="actions-heading">Acciones</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        @foreach (var user in users)
+                        {
+                            <tr @key="user.Id">
+                                <td>
+                                    <div class="user-cell">
+                                        <span class="user-avatar">
+                                            @GetInitial(user.Email)
+                                        </span>
+
+                                        <strong>@user.Email</strong>
+                                    </div>
+                                </td>
+
+                                <td>
+                                    <select class="role-select"
+                                            value="@user.Role"
+                                            @onchange="e => ChangeRole(user, e.Value?.ToString() ?? user.Role)"
+                                            disabled="@(user.Email == Session.Email)">
+                                        <option value="Administrator">Administrador</option>
+                                        <option value="Teacher">Profesor</option>
+                                        <option value="Viewer">Consulta</option>
+                                    </select>
+                                </td>
+
+                                <td>
+                                    @user.CreatedAtUtc.ToLocalTime().ToString("dd/MM/yyyy")
+                                </td>
+
+                                <td class="row-actions">
+                                    <button class="action-button delete"
+                                            @onclick="() => Delete(user)"
+                                            disabled="@(user.Email == Session.Email)">
+                                        Eliminar
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+}
+
+<!-- MODAL CREAR USUARIO -->
+@if (showCreate)
+{
+    <div class="modal-backdrop">
+        <section class="modal-card">
+
+            <div class="modal-header">
+                <div>
+                    <span class="eyebrow">NUEVO ACCESO</span>
+                    <h2>Crear usuario</h2>
+                </div>
+
+                <button class="icon-button"
+                        @onclick="CloseCreate">
+                    ×
+                </button>
+            </div>
+
+            <EditForm Model="form"
+                      OnValidSubmit="Create"
+                      FormName="create-user">
+
+                <DataAnnotationsValidator />
+
+                <label>Correo electrónico</label>
+
+                <InputText class="form-control"
+                           type="email"
+                           @bind-Value="form.Email" />
+
+                <ValidationMessage For="@(() => form.Email)" />
+
+                <label>Contraseña temporal (mínimo 12 caracteres)</label>
+
+                <InputText class="form-control"
+                           type="password"
+                           @bind-Value="form.Password" />
+
+                <ValidationMessage For="@(() => form.Password)" />
+
+                <label>Rol inicial</label>
+
+                <InputSelect class="form-control"
+                             @bind-Value="form.Role">
+
+                    <option value="Viewer">Consulta</option>
+                    <option value="Teacher">Profesor</option>
+                    <option value="Administrator">Administrador</option>
+
+                </InputSelect>
+
+                @if (error is not null)
+                {
+                    <div class="error-message">
+                        @error
+                    </div>
+                }
+
+                <div class="modal-actions">
+                    <button type="button"
+                            class="secondary-button"
+                            @onclick="CloseCreate">
+                        Cancelar
+                    </button>
+
+                    <button class="primary-button"
+                            type="submit"
+                            disabled="@saving">
+                        @(saving ? "Creando..." : "Crear cuenta")
+                    </button>
+                </div>
+
+            </EditForm>
+        </section>
+    </div>
+}
+
+<!-- NOTIFICACIÓN -->
+@if (message is not null)
+{
+    <div class="toast success">
+        ✓ @message
+    </div>
+}
+
+@code {
+
+    private List<UserAdminResponse> users = [];
+
+    private bool loading = true;
+    private bool showCreate;
+    private bool saving;
+
+    private string? error;
+    private string? message;
+
+    private UserForm form = new();
+
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Session.IsAuthenticated)
+        {
+            Navigation.NavigateTo("/login");
+            return;
+        }
+
+        if (Session.Role == "Administrator")
+        {
+            await LoadUsers();
+        }
+    }
+
+    private async Task LoadUsers()
+    {
+        loading = true;
+
+        try
+        {
+            users = await Http.GetFromJsonAsync<List<UserAdminResponse>>(
+                "api/auth/users"
+            ) ?? [];
+        }
+        catch
+        {
+            users = [];
+            message = "No fue posible cargar los usuarios.";
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private void OpenCreate()
+    {
+        form = new UserForm();
+        error = null;
+        showCreate = true;
+    }
+
+    private void CloseCreate()
+    {
+        showCreate = false;
+        error = null;
+        form = new UserForm();
+    }
+
+    private async Task Create()
+    {
+        saving = true;
+        error = null;
+
+        try
+        {
+            var request = new CreateUserRequest(
+                form.Email,
+                form.Password,
+                form.Role
+            );
+
+            var response = await Http.PostAsJsonAsync(
+                "api/auth/users",
+                request
+            );
+
+            if (!response.IsSuccessStatusCode)
+            {
+                error = await GetError(response);
+                return;
+            }
+
+            CloseCreate();
+
+            message = "Usuario creado correctamente.";
+
+            await LoadUsers();
+        }
+        catch
+        {
+            error = "No fue posible crear la cuenta.";
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+
+    private async Task ChangeRole(
+        UserAdminResponse user,
+        string role)
+    {
+        var request = new UpdateUserRoleRequest(role);
+
+        try
+        {
+            var response = await Http.PutAsJsonAsync(
+                $"api/auth/users/{user.Id}/role",
+                request
+            );
+
+            if (!response.IsSuccessStatusCode)
+            {
+                message = await GetError(response);
+                return;
+            }
+
+            message = "Rol actualizado. El usuario deberá iniciar sesión nuevamente.";
+
+            await LoadUsers();
+        }
+        catch
+        {
+            message = "No fue posible actualizar el rol.";
+        }
+    }
+
+
+    private async Task Delete(UserAdminResponse user)
+    {
+        try
+        {
+            var response = await Http.DeleteAsync(
+                $"api/auth/users/{user.Id}"
+            );
+
+            if (!response.IsSuccessStatusCode)
+            {
+                message = await GetError(response);
+                return;
+            }
+
+            message = "Cuenta eliminada correctamente.";
+
+            await LoadUsers();
+        }
+        catch
+        {
+            message = "No fue posible eliminar la cuenta.";
+        }
+    }
+
+    private static string GetInitial(string email)
+    {
+        return string.IsNullOrWhiteSpace(email)
+            ? "?"
+            : email[..1].ToUpperInvariant();
+    }
+
+    private static async Task<string> GetError(
+        HttpResponseMessage response)
+    {
+        try
+        {
+            using var document = await System.Text.Json.JsonDocument.ParseAsync(
+                await response.Content.ReadAsStreamAsync()
+            );
+
+            if (document.RootElement.TryGetProperty(
+                "message",
+                out var property))
+            {
+                return property.GetString()
+                    ?? "Operación no completada.";
+            }
+        }
+        catch
+        {
+            
+        }
+
+        return "No fue posible completar la operación.";
+    }
+
+    private sealed class UserForm
+    {
+        [System.ComponentModel.DataAnnotations.Required]
+        [System.ComponentModel.DataAnnotations.EmailAddress]
+        public string Email { get; set; } = "";
+
+        [System.ComponentModel.DataAnnotations.Required]
+        [System.ComponentModel.DataAnnotations.MinLength(12)]
+        public string Password { get; set; } = "";
+
+        public string Role { get; set; } = "Viewer";
+    }
+}
